@@ -9,8 +9,6 @@ from builtins import zip
 from past.utils import old_div
 from mpplib import *
 from scipy.special import erf
-#import nautilus
-#import corner
 import os
 
 
@@ -1452,70 +1450,45 @@ def fit_portrait_full_mlan(data_port, model_port, init_params, P, freqs,
     chi2 = results.fun
     red_chi2 = old_div(chi2, dof)
 
-    phi_inf = phase_shifts(phi_out, DM_fit, GM_fit, np.inf, nu_out_DM,
-                           nu_fit_GM, P, False)
+    phi_inf = phase_shifts(phi_out, DM_fit, GM_fit, np.inf, nu_out_DM, nu_fit_GM, P, False)
     phi_err=param_errs[0]
     DM_err=param_errs[1]
-    phi_DM_err = phase_shifts(0, DM_err, GM_fit, np.inf, nu_out_DM,
-                           nu_out_GM, P, False)
+    phi_DM_err = phase_shifts(0, DM_err, GM_fit, np.inf, nu_out_DM, nu_out_GM, P, False)
     phi_inf_err = np.sqrt(phi_err**2 + phi_DM_err**2)
-    # print("phi_inf_err:", phi_inf_err)
-    # print("GM:", GM_fit)
-    # print("phi_DM_err:", phi_DM_err)
-    # print("phi_err:", phi_err)
-    # print("DM_err:", DM_err)
-    # print("DM_fit:", DM_fit)
+
     if bayes:
         import nautilus
         import corner
-        other_args_bayes = (data_port_FT, model_port_FT, errs_FT, P, freqs, nu_out_DM,
-                  nu_out_GM, nu_out_tau, list(map(bool, fit_flags)), log10_tau)
-    
-        # print(nu_fit_DM)
+        from nautilus import Sampler, Prior
+        from matplotlib.ticker import ScalarFormatter
         from scipy.stats import norm
-        from nautilus import Prior
+        
+        other_args_bayes = (data_port_FT, model_port_FT, errs_FT, P, freqs, nu_out_DM, 
+                            nu_out_GM, nu_out_tau, list(map(bool, fit_flags)), log10_tau)
 
+        phi_guess, DM_guess, GM_guess, tau_guess, alpha_guess = init_params
+        print(f'Fiducial DM: {DM_guess}')
         prior = Prior()
-        prior.add_parameter('phi', dist=(phi_out-0.5, phi_out+0.5))
-        phi_DM1 = phase_shifts(0, 1, GM_fit, 300, 500,
-                               nu_out_GM, P, False)
+        prior.add_parameter('phi', dist=(-0.5, 0.5))
+        phi_DM1 = phase_shifts(0, 1, GM_fit, 300, 500,nu_out_GM, P, False)
         dDM1 = 0.1/phi_DM1
-        prior.add_parameter('DM', dist=(DM_fit-dDM1, DM_fit+dDM1))
-
-        from nautilus import Sampler
+        prior.add_parameter('DM', dist=(DM_guess-dDM1, DM_guess+dDM1))
 
         sampler = Sampler(prior, loglikelihood, n_live=1000, pool=int(pool), resume=False, likelihood_args=other_args_bayes)
         sampler.run(discard_exploration=True,verbose=True)
-
-        # points, log_w, log_l = sampler.posterior()
-        # ndim = points.shape[1]
-        # prior_keys = prior.keys[:ndim]
-        # fig, axes = plt.subplots(ndim, ndim, figsize=(10, 10))
-        # figure = corner.corner(points, weights=np.exp(log_w), bins=20, labels=prior_keys,
-        #             plot_datapoints=False, plot_density=False,
-        #             fill_contours=True, levels=(0.68, 0.95),
-        #             quantiles=[0.16, 0.5, 0.84],
-        #             show_titles=True,
-        #             title_fmt=".4f",
-        #             range=np.ones(ndim) * 0.999, fig=fig)
-        # output_file = filename+".png"
-        # figure.savefig(output_file, dpi=300, bbox_inches="tight")
-        # plt.close(figure)
-        # print("points:", points)
-
         points, log_w, log_l = sampler.posterior()
     
         prior_keys = prior.keys
         prior_keys.append("phi_inf")
         points = np.concatenate([points, np.zeros((points.shape[0], 1))], axis=1)
-        points.T[2]=phase_shifts(points.T[0], points.T[1], GM_fit, np.inf, nu_out_DM,
-                            nu_out_GM, P, False)
-        fit_values = [phi_out, DM_fit,phi_inf]
+        points.T[2] = phase_shifts(points.T[0], points.T[1], GM_fit, np.inf, nu_out_DM, nu_out_GM, P, False)
+        fit_values = [phi_out, DM_fit, phi_inf]
         fit_value_errs = np.array([phi_err, DM_err, phi_inf_err])
         ndim = points.shape[1]
+        param_labels = [r'$\phi_0$', r'$\rm DM$', r'$\phi_{\inf}$']
 
         fig, axes = plt.subplots(ndim, ndim, figsize=(10, 10))
-        figure = corner.corner(points, weights=np.exp(log_w), bins=20, labels=prior_keys,
+        figure = corner.corner(points, weights=np.exp(log_w), bins=20, labels=param_labels,
                     plot_datapoints=False, plot_density=False,
                     truths = fit_values,
                     fill_contours=True, levels=(0.68, 0.95),
@@ -1525,14 +1498,19 @@ def fit_portrait_full_mlan(data_port, model_port, init_params, P, freqs,
                     range=np.ones(ndim) * 0.999, fig=fig)
         corner.overplot_lines(figure, fit_values - fit_value_errs, color="C1")
         corner.overplot_lines(figure, fit_values + fit_value_errs, color="C1")
+        
+        for ax in fig.axes:
+            for axis in (ax.xaxis, ax.yaxis):
+                fmt = axis.get_major_formatter()
+                if isinstance(fmt, ScalarFormatter):
+                    fmt.set_useOffset(False)
+        
         newfilename = os.path.basename(filename)
         output_file = outdir+'/'+newfilename+".png"
         figure.savefig(output_file, dpi=300, bbox_inches="tight")
         plt.close(figure)
 
-
         from corner import quantile
-        # print("prior_keys:", prior_keys)
         param_stats = {}
         for i, param_name in enumerate(prior_keys):
             q_16, q_50, q_84 = quantile(points[:, i], [0.16, 0.5, 0.84], weights=np.exp(log_w))
@@ -1549,7 +1527,6 @@ def fit_portrait_full_mlan(data_port, model_port, init_params, P, freqs,
         
         from mpp_gaussian_test import gaussian_test
         gt = gaussian_test(points, log_w)    
-            # print(f"{param_name}: {q_50:.6f} +{q_84 - q_50:.6f} -{q_50 - q_16:.6f}")
 
         peakfile = open(outdir+'/'+newfilename+'.pkl', 'ab')
         pickle.dump([param_stats, nu_fit_DM, 'log Z: {:.4f}'.format(sampler.log_z),prior_keys,sampler.posterior()],peakfile)
@@ -1561,10 +1538,8 @@ def fit_portrait_full_mlan(data_port, model_port, init_params, P, freqs,
         DM_err_final = param_stats["DM"]["error"]
         phi_inf_err_final = param_stats["phi_inf"]["error"]
         log_z_final = sampler.log_z
-        print("Its new algorithm mlan")
+        
         fit_port_results = DataBunch(
-                                    # params=params, param_errs=param_errs,
-                                    # phase=phi_out, phase_err=param_errs[0], DM=DM_fit,
                                     phi=phi_final, phi_err=phi_err_final, DM=DM_final,
                                     DM_err=DM_err_final, GM=GM_fit, GM_err=param_errs[2],
                                     tau=tau_out, tau_err=param_errs[3], alpha=alpha_fit,
@@ -1576,7 +1551,6 @@ def fit_portrait_full_mlan(data_port, model_port, init_params, P, freqs,
                                     nfeval=nfeval, return_code=return_code)
     if not bayes:
         fit_port_results = DataBunch(params=params, param_errs=param_errs,
-                                     # phase=phi_out, phase_err=param_errs[0], DM=DM_fit,
                                      phi=phi_out, phi_err=param_errs[0], DM=DM_fit,
                                      DM_err=param_errs[1], GM=GM_fit, GM_err=param_errs[2],
                                      tau=tau_out, tau_err=param_errs[3], alpha=alpha_fit,

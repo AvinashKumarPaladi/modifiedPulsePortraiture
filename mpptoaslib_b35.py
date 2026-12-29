@@ -1560,21 +1560,21 @@ def fit_portrait_full(data_port_band3, data_port_band5, model_port_band3, model_
     if bayes:
         import nautilus
         import corner
+        from nautilus import Sampler, Prior
+        from matplotlib.ticker import ScalarFormatter
+        from scipy.stats import norm
+        
         other_args_bayes = (params, Sd_band3, Sd_band5, data_port_FT_band3, data_port_FT_band5, model_port_FT_band3, model_port_FT_band5,
                     errs_FT_band3, errs_FT_band5, P, freqs_band3, freqs_band5, nu_out_DM,
                     nu_out_GM, nu_out_tau, list(map(bool, fit_flags)), log10_tau, phase_offset)
-        
-        from scipy.stats import norm
-        from nautilus import Prior
 
+        phi_guess, DM_guess, GM_guess, tau_guess, alpha_guess = init_params
+        print(f'Fiducial DM: {DM_guess}')
         prior = Prior()
-        prior.add_parameter('phi', dist=(phi_out-0.5, phi_out+0.5))
-        phi_DM1 = phase_shifts(0, 1, GM_fit, 300, 500,
-                            nu_out_GM, P, False)
+        prior.add_parameter('phi', dist=(-0.5, 0.5))
+        phi_DM1 = phase_shifts(0, 1, GM_fit, 300, 500,nu_out_GM, P, False)
         dDM1 = 0.1/phi_DM1
-        prior.add_parameter('DM', dist=(DM_fit-dDM1, DM_fit+dDM1))
-
-        from nautilus import Sampler
+        prior.add_parameter('DM', dist=(DM_guess-dDM1, DM_guess+dDM1))
 
         sampler = Sampler(prior, loglikelihood_band35, n_live=1000, pool=int(pool), resume=False, likelihood_args=other_args_bayes)
         sampler.run(discard_exploration=True,verbose=True)
@@ -1584,14 +1584,14 @@ def fit_portrait_full(data_port_band3, data_port_band5, model_port_band3, model_
         prior_keys = prior.keys
         prior_keys.append("phi_inf")
         points = np.concatenate([points, np.zeros((points.shape[0], 1))], axis=1)
-        points.T[2]=phase_shifts(points.T[0], points.T[1], GM_fit, np.inf, nu_out_DM,
-                            nu_out_GM, P, False)
-        fit_values = [phi_out, DM_fit,phi_inf]
+        points.T[2] = phase_shifts(points.T[0], points.T[1], GM_fit, np.inf, nu_out_DM, nu_out_GM, P, False)
+        fit_values = [phi_out, DM_fit, phi_inf]
         fit_value_errs = np.array([phi_err, DM_err, phi_inf_err])
         ndim = points.shape[1]
+        param_labels = [r'$\phi_0$', r'$\rm DM$', r'$\phi_{\inf}$']
 
         fig, axes = plt.subplots(ndim, ndim, figsize=(10, 10))
-        figure = corner.corner(points, weights=np.exp(log_w), bins=20, labels=prior_keys,
+        figure = corner.corner(points, weights=np.exp(log_w), bins=20, labels=param_labels,
                     plot_datapoints=False, plot_density=False,
                     truths = fit_values,
                     fill_contours=True, levels=(0.68, 0.95),
@@ -1601,8 +1601,15 @@ def fit_portrait_full(data_port_band3, data_port_band5, model_port_band3, model_
                     range=np.ones(ndim) * 0.999, fig=fig)
         corner.overplot_lines(figure, fit_values - fit_value_errs, color="C1")
         corner.overplot_lines(figure, fit_values + fit_value_errs, color="C1")
+        
+        for ax in fig.axes:
+            for axis in (ax.xaxis, ax.yaxis):
+                fmt = axis.get_major_formatter()
+                if isinstance(fmt, ScalarFormatter):
+                    fmt.set_useOffset(False)
+        
         newfilename = os.path.basename(filename)
-        output_file = outdir + '/' + newfilename+".png"
+        output_file = outdir+'/'+newfilename+".png"
         figure.savefig(output_file, dpi=300, bbox_inches="tight")
         plt.close(figure)
         
